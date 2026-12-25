@@ -33,13 +33,13 @@ All output is also written to a timestamped log file.
 ```bash
 git clone https://github.com/microlaser/dns_watchdog.git
 cd dns_watchdog
-chmod +x dns_watchdog.sh
+chmod +x dns_watchdog2.sh
 ```
 
 ## Usage
 
 ```bash
-sudo ./dns_watchdog.sh
+sudo ./dns_watchdog2.sh
 ```
 
 By default the script auto-detects your active interface, default gateway, and configured DNS resolvers. Stop monitoring with `Ctrl+C`; a session summary prints on exit.
@@ -47,8 +47,8 @@ By default the script auto-detects your active interface, default gateway, and c
 ### Options
 
 ```
-sudo ./dns_watchdog.sh [-i INTERFACE] [-o LOGFILE]
-sudo ./dns_watchdog.sh -h
+sudo ./dns_watchdog2.sh [-i INTERFACE] [-o LOGFILE]
+sudo ./dns_watchdog2.sh -h
 ```
 
 | Flag | Description |
@@ -60,7 +60,7 @@ sudo ./dns_watchdog.sh -h
 ### Example session
 
 ```
-$ sudo ./dns_watchdog.sh
+$ sudo ./dns_watchdog2.sh
 =========================================================================
  DNS Watchdog — DNS poisoning / spoofing monitor
 =========================================================================
