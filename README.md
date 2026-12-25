@@ -92,4 +92,4 @@ Log file:          ./dns_watchdog_20260918_141200.log
 
 ## License
 
-MIT (or update to match your preference).
+MIT
