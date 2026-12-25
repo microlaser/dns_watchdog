@@ -2,16 +2,18 @@
 
 A single-file, dependency-free Bash script that watches a machine's own network traffic for signs of **DNS poisoning / spoofing**, using `tcpdump` and POSIX `awk`. Works unmodified on both **macOS** and **Linux**.
 
-It monitors all DNS traffic (UDP + TCP port 53) crossing the host's active interface — which on a typical single-NIC machine means both LAN and WAN traffic, since they share the same physical or virtual link — and flags packet patterns that legitimate DNS activity doesn't produce.
+It monitors plaintext DNS traffic (UDP + TCP port 53) on the host's active interface and flags packet patterns that are unusual in legitimate DNS activity. It cannot see encrypted DNS (DoH/DoT), which many browsers use.
 
 ## What it detects
 
 | Signal | Why it matters |
 |---|---|
 | **Conflicting answers to the same DNS query** | The textbook signature of a poisoning attempt: an attacker races a forged answer against the real one, hoping the forged reply arrives first and gets cached. |
-| **Responses from a DNS server you never configured** | Compared against `/etc/resolv.conf` (and `scutil --dns` on macOS). A reply from an unrecognized server can indicate an off-path attacker injecting answers. |
-| **Responses with no matching outstanding query** | An answer for a question the monitor never saw asked — a possible sign of injected/spoofed traffic (with a startup grace period to avoid false positives). |
+| **Answers from a different server than the one asked** | Your machine asked one server and another replied to that same query — possible forged answer. |
+| **Answers with no matching outstanding query** | Includes answers with the wrong transaction ID, the sign of an attacker guessing IDs. UDP only; repeats from one server are limited to one alert every 30 seconds and counted in the summary. |
 | **Default gateway MAC address changes mid-session** | A background watcher polls the ARP entry for your gateway every 5 seconds. ARP spoofing is the usual first step attackers take to position themselves for on-LAN DNS tampering. |
+
+It also prints a one-time `[NOTICE]` for each DNS server in use that isn't in your configuration (`resolv.conf`, systemd-resolved, NetworkManager, or `scutil --dns` on macOS). This is often a VPN, a container or an app with its own DNS settings.
 
 Every alert prints two parts:
 
@@ -29,8 +31,8 @@ All output is also written to a timestamped log file.
 ## Installation
 
 ```bash
-git clone https://github.com/microlaser/dns-watchdog.git
-cd dns-watchdog
+git clone https://github.com/microlaser/dns_watchdog.git
+cd dns_watchdog
 chmod +x dns_watchdog.sh
 ```
 
@@ -51,7 +53,7 @@ sudo ./dns_watchdog.sh -h
 
 | Flag | Description |
 |---|---|
-| `-i INTERFACE` | Capture on a specific interface instead of the auto-detected default route |
+| `-i INTERFACE` | Capture on a specific interface instead of the auto-detected default route (`any` for all interfaces on Linux) |
 | `-o LOGFILE` | Write the session log to a specific path (default: `./dns_watchdog_<timestamp>.log`) |
 | `-h` | Show help and exit |
 
@@ -68,20 +70,23 @@ Configured DNS:    1.1.1.1,8.8.8.8
 Log file:          ./dns_watchdog_20260918_141200.log
 ...
 
-[14:12:31.884112] [ALERT] Conflicting DNS responses for the same query
-  [TECHNICAL] txn=41221  query="A? example.com. (32)"  first_response="1/0/0 A 93.184.216.34 (48)"  conflicting_response(src=10.0.0.9)="1/0/0 A 6.6.6.6 (48)"
-  [WHAT THIS MEANS] Your computer asked one DNS question but got two DIFFERENT answers back for it. Legitimate DNS servers don't normally do this. This is the textbook signature of a DNS poisoning attempt, where an attacker races a forged answer against the real one, hoping the forged one arrives first and gets cached.
+[14:12:31] [ALERT] Conflicting DNS answers to the same query
+  [TECHNICAL] txn=41221  query="A? example.com."  server=1.1.1.1  first_answer="a 6.6.6.6"  conflicting_answer="a 93.184.216.34"  times_asked=1
+  [WHAT THIS MEANS] Your machine asked one DNS question once but got two DIFFERENT answers. ...
 ```
 
 ## How it works
 
 1. `tcpdump -n -l` captures DNS traffic in real time, with hostname resolution disabled (`-n`) so output stays numeric and consistently parseable across BSD and GNU tcpdump builds.
-2. A POSIX-only `awk` script (no `gawk`-specific features, so it runs as-is under macOS's built-in `awk`) tracks each DNS transaction ID: the outbound query, the first response, and every subsequent response — flagging mismatches as they occur.
+2. A POSIX-only `awk` script (no `gawk`-specific features) tracks each outstanding query by client address and port, server, transaction ID and question. Entries expire after 15 seconds. Answers are compared by result code and records, ignoring record order.
 3. A background loop separately polls the ARP entry for your default gateway, alerting if the MAC address behind it changes without explanation.
 
 ## Limitations
 
 - This is a **heuristic monitor**, not a guarantee. A single isolated alert can be a false positive (e.g. a VPN switching resolvers mid-session, or a CDN returning multiple valid IPs). Repeated or clustered alerts are far more meaningful than a one-off.
+- It cannot see DNS over HTTPS or DNS over TLS.
+- An off-path attacker usually forges the real resolver's address, so spoofing shows up as conflicting or unmatched answers, not as an unfamiliar server.
+- TCP messages split or combined across packets are not reassembled.
 - It observes traffic on the host it runs on; it cannot see poisoning that occurs purely within a remote resolver's cache before an answer ever reaches this machine.
 - Requires a live interface with a default route; unusual network setups (multiple default routes, unconventional resolv.conf configurations) may need `-i` specified manually.
 
